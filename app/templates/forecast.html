@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <title>Execução de Forecasting</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        /* Estilos customizados para harmonização */
+        body {
+            background-color: #f8f9fa; /* Light background */
+        }
+        .container {
+            margin-top: 50px;
+        }
+        .card-custom {
+            box-shadow: 0 4px 8px rgba(0,0,0,0.1);
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+
+        <div class="card card-custom">
+            <div class="card-body">
+                <h1 class="card-title mb-4">Pipeline de Forecasting de Vendas</h1>
+                <p>Clique abaixo para iniciar o cálculo dos modelos de previsão e salvar os resultados no banco de dados.</p>
+
+                <div class="d-grid gap-2">
+                    <button id="start-forecast-btn" class="btn btn-success btn-lg">
+                        <i class="bi bi-play-fill"></i> EXECUTAR PREVISÃO
+                    </button>
+                </div>
+
+                <hr class="my-4">
+
+                <div id="progress-area" style="display: none;">
+                    <h5>Status do Processamento:</h5>
+                    <div class="progress" style="height: 30px;">
+                        <div id="progress-bar" 
+                             class="progress-bar progress-bar-striped progress-bar-animated" 
+                             role="progressbar" 
+                             style="width: 0%;" 
+                             aria-valuenow="0" 
+                             aria-valuemin="0" 
+                             aria-valuemax="100">0%</div>
+                    </div>
+                </div>
+
+                <div id="message-area" class="mt-4">
+                    {% if status.data %}
+                        <div class="alert alert-success" role="alert">
+                            ✅ Previsão Concluída! {{ status.total }} registros salvos.
+                        </div>
+                    {% elif status.error %}
+                        <div class="alert alert-danger" role="alert">
+                            ❌ Erro: {{ status.error }}
+                        </div>
+                    {% endif %}
+                </div>
+
+            </div>
+        </div>
+    </div>
+
+    <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+    <script>
+        $(document).ready(function() {
+            const $btn = $('#start-forecast-btn');
+            const $progressArea = $('#progress-area');
+            const $progressBar = $('#progress-bar');
+            const $messageArea = $('#message-area');
+            let progressInterval;
+
+            // Se houver uma tarefa rodando ao carregar a página, inicie o monitoramento
+            // if ({{ status.running | lower }}) { 
+            //     startPolling(); // Descomente se quiser persistência de estado
+            // }
+
+            // Função para monitorar o progresso
+            function startPolling() {
+                $btn.prop('disabled', true).text('Processando...');
+                $progressArea.show();
+                $messageArea.empty();
+
+                progressInterval = setInterval(function() {
+                    $.get('/forecast_progress')
+                        .done(function(data) {
+                            const pct = data.progress || 0;
+                            const error = data.error;
+
+                            // Atualiza a barra
+                            $progressBar.css('width', pct + '%').text(pct + '%').attr('aria-valuenow', pct);
+                            
+                            // Lógica de Conclusão ou Erro
+                            if (pct >= 100 || error) {
+                                clearInterval(progressInterval);
+                                $btn.prop('disabled', false).text('EXECUTAR PREVISÃO');
+
+                                if (error) {
+                                    $messageArea.html('<div class="alert alert-danger" role="alert">❌ Erro: ' + error + '</div>');
+                                    $progressBar.removeClass('progress-bar-animated progress-bar-striped').addClass('bg-danger');
+                                } else {
+                                    // A rota de progresso retorna 'data' após 100%
+                                    $messageArea.html('<div class="alert alert-success" role="alert">✅ Previsão Concluída! Dados salvos.</div>');
+                                    $progressBar.removeClass('progress-bar-animated progress-bar-striped').addClass('bg-success');
+                                }
+                                
+                                // Opcional: Recarrega a página após a conclusão para mostrar resultados do backend
+                                // window.location.reload(); 
+                            }
+                        })
+                        .fail(function() {
+                            clearInterval(progressInterval);
+                            $btn.prop('disabled', false).text('EXECUTAR PREVISÃO');
+                            $messageArea.html('<div class="alert alert-danger" role="alert">Erro de comunicação com o servidor.</div>');
+                        });
+                }, 1000); // Poll a cada 1 segundo
+            }
+
+            // Ação do Botão
+            $btn.on('click', function() {
+                // 1. Dispara a tarefa POST
+                $.post('/start_forecast')
+                    .done(function(resp) {
+                        console.log("Resposta do Servidor:", resp.message);
+                        if (resp.status === 'started' || resp.status === 'running') {
+                            startPolling();
+                        }
+                    })
+                    .fail(function(jqXHR) {
+                         const errorMsg = jqXHR.responseJSON ? jqXHR.responseJSON.message : "Erro desconhecido ao iniciar.";
+                         $messageArea.html('<div class="alert alert-danger" role="alert">❌ Falha ao iniciar: ' + errorMsg + '</div>');
+                    });
+            });
+        });
+    </script>
+
+</body>
+</html>
